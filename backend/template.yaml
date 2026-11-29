@@ -1,0 +1,105 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: NotesNest read-only API on AWS Lambda and API Gateway HTTP API.
+
+Parameters:
+  AppName:
+    Type: String
+    Default: NotesNest API
+  AppEnvironment:
+    Type: String
+    Default: production
+  DatabaseUrl:
+    Type: String
+    NoEcho: true
+    Description: Neon pooled PostgreSQL connection URL.
+  CorsOrigins:
+    Type: String
+    Default: https://your-frontend.example
+    Description: Comma-separated frontend origins, without trailing slashes.
+  StorageBackend:
+    Type: String
+    Default: s3
+    AllowedValues:
+      - local
+      - s3
+  StorageDir:
+    Type: String
+    Default: /tmp/storage
+  S3Bucket:
+    Type: String
+    Default: REPLACE_WITH_B2_BUCKET
+  S3EndpointUrl:
+    Type: String
+    Default: https://s3.REPLACE_WITH_B2_REGION.backblazeb2.com
+  S3Region:
+    Type: String
+    Default: REPLACE_WITH_B2_REGION
+  S3AccessKeyId:
+    Type: String
+    NoEcho: true
+    Description: Backblaze B2 application key ID.
+  S3SecretAccessKey:
+    Type: String
+    NoEcho: true
+    Description: Backblaze B2 application key.
+  S3PresignSeconds:
+    Type: Number
+    Default: 300
+  S3ForcePathStyle:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+Resources:
+  NotesNestHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: "$default"
+
+  NotesNestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .sam-src
+      Handler: app.lambda_handler.handler
+      Runtime: python3.12
+      Architectures:
+        - x86_64
+      MemorySize: 512
+      Timeout: 20
+      Environment:
+        Variables:
+          APP_NAME: !Ref AppName
+          APP_ENV: !Ref AppEnvironment
+          DATABASE_URL: !Ref DatabaseUrl
+          CORS_ORIGINS: !Ref CorsOrigins
+          STORAGE_BACKEND: !Ref StorageBackend
+          STORAGE_DIR: !Ref StorageDir
+          S3_BUCKET: !Ref S3Bucket
+          S3_ENDPOINT_URL: !Ref S3EndpointUrl
+          S3_REGION: !Ref S3Region
+          S3_ACCESS_KEY_ID: !Ref S3AccessKeyId
+          S3_SECRET_ACCESS_KEY: !Ref S3SecretAccessKey
+          S3_PRESIGN_SECONDS: !Ref S3PresignSeconds
+          S3_FORCE_PATH_STYLE: !Ref S3ForcePathStyle
+      Events:
+        ApiRoot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NotesNestHttpApi
+            Path: /
+            Method: ANY
+            PayloadFormatVersion: "2.0"
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NotesNestHttpApi
+            Path: /{proxy+}
+            Method: ANY
+            PayloadFormatVersion: "2.0"
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway HTTP API base URL.
+    Value: !Sub "https://${NotesNestHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}"

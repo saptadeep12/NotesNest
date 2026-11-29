@@ -1,1 +1,4 @@
-{ "extends": "next/core-web-vitals" }
+{
+  "extends": "next/core-web-vitals",
+  "ignorePatterns": [".cloudflare/**", ".vinext/**", "dist/**"]
+}

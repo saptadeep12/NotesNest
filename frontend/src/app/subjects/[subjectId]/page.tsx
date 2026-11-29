@@ -3,16 +3,13 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { api } from "@/lib/api";
+import { SITE_URL } from "@/lib/config";
 import type { Subject } from "@/lib/types";
 import SubjectPageClient from "./SubjectPageClient";
 
 type Props = {
   params: { subjectId: string };
 };
-
-const siteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL ??
-  "https://notes-nest-frontend-nu.vercel.app";
 
 async function getSubject(subjectId: string): Promise<Subject | null> {
   if (!/^\d+$/.test(subjectId) || Number(subjectId) <= 0) {
@@ -70,7 +67,7 @@ export async function generateMetadata({
       description,
       images: ["/opengraph-image.png"],
     },
-    metadataBase: new URL(siteUrl),
+    metadataBase: new URL(SITE_URL),
   };
 }
 

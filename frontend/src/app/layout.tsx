@@ -1,14 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import { Navigation } from "@/components/Navigation";
 import { BackToTop } from "@/components/BackToTop";
-import { Analytics } from "@vercel/analytics/next";
+import { SITE_URL } from "@/lib/config";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_SITE_URL ??
-      "https://notes-nest-frontend-nu.vercel.app",
-  ),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "NotesNest",
     template: "%s | NotesNest",
@@ -58,7 +55,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </div>
         </footer>
         <BackToTop />
-        <Analytics />
       </body>
     </html>
   );

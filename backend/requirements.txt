@@ -1,7 +1,8 @@
 fastapi==0.115.*
-uvicorn[standard]==0.32.*
+pydantic==2.*
+pydantic-settings==2.6.*
 sqlalchemy==2.0.*
 psycopg[binary]==3.2.*
-alembic==1.14.*
-pydantic-settings==2.6.*
 boto3==1.40.*
+botocore==1.40.*
+mangum==0.19.*

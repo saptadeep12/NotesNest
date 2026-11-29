@@ -4,8 +4,6 @@ NotesNest is a read-only study companion for BSc students: browse semesters
 and subjects, view or download PYQs and notes, find faculty contact details,
 and read practical advice articles.
 
-Live Demo: https://notes-nest-frontend-nu.vercel.app/
-
 ## Features
 
 - Semester and subject browsing
@@ -18,7 +16,7 @@ Live Demo: https://notes-nest-frontend-nu.vercel.app/
 
 ## Tech stack
 
-- **Frontend:** Next.js 14, React, TypeScript, Tailwind CSS
+- **Frontend:** Next.js 15, React, TypeScript, Tailwind CSS, vinext on Cloudflare Workers
 - **Backend:** FastAPI, SQLAlchemy 2.0, Alembic, Pydantic
 - **Database:** SQLite locally; models remain portable to PostgreSQL
 - **Tooling:** Ruff, pytest, ESLint, TypeScript
@@ -50,8 +48,13 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. Create `frontend/.env.local` only when changing
-the API URL from the default `http://localhost:8000`.
+Open http://localhost:3000. For local development, the defaults point to the
+local API and site origins. To override them, create `frontend/.env.local`:
+
+```text
+NEXT_PUBLIC_API_URL=http://localhost:8000
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+```
 
 ## Adding content
 
@@ -122,10 +125,12 @@ Screenshots are added by the owner:
 
 ## Deployment
 
-The deployed architecture uses Vercel for both projects, Neon Postgres for the
-database, and private Backblaze B2 storage for PDFs through signed URLs. See
-the [deployment guide](docs/deployment.md). Before the first content sync,
-run `python -m app.manage --env-file .env.production check-storage`.
+The production frontend runs on Cloudflare Workers, and the FastAPI backend
+runs on AWS Lambda behind API Gateway. Neon Postgres and private Backblaze B2
+storage provide the database and PDF storage. See the [deployment
+guide](docs/deployment.md) and [AWS migration notes](docs/aws-migration.md).
+Before the first content sync, run
+`python -m app.manage --env-file .env.production check-storage`.
 
 ## Roadmap
 
@@ -135,7 +140,7 @@ run `python -m app.manage --env-file .env.production check-storage`.
 - [x] Faculty directory
 - [x] Advice articles
 - [x] Subject filter
-- [x] Deployment preparation for Vercel, Neon, and Backblaze B2
+- [x] Deployment preparation for Cloudflare Workers, AWS, Neon, and Backblaze B2
 
 See the [architecture guide](docs/architecture.md) for the verified system
 design, API reference, and content workflow.

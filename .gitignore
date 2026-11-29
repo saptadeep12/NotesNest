@@ -15,6 +15,10 @@ node_modules/
 *.db
 backend/storage/*
 !backend/storage/.gitkeep
+backend/.aws-sam/
+backend/.sam-src/
+backend/samconfig.toml
 backend/data/faculty.json
 backend/data/courses.json
 backend/data/advice/*
+backend/venv_prod
