@@ -6,6 +6,81 @@ from fastapi.responses import RedirectResponse
 
 from app.core.config import Settings
 from app.services import storage
+from scripts.prepare_lambda import prepare_source
+from scripts.read_overrides import read_overrides
+
+
+def test_sam_source_staging_contains_only_runtime_inputs(tmp_path):
+    app_dir = tmp_path / "app"
+    (app_dir / "api").mkdir(parents=True)
+    (app_dir / "api" / "main.py").write_text("app = True\n")
+    (app_dir / ".env.production").write_text("secret")
+    (app_dir / ".pytest_cache").mkdir()
+    (app_dir / "__pycache__").mkdir()
+    (tmp_path / "requirements.txt").write_text("fastapi==0.115.*\n")
+    for folder in ("data", "storage", "tests"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "excluded.txt").write_text("excluded")
+    (tmp_path / ".env").write_text("secret")
+
+    staged = prepare_source(tmp_path)
+    (staged / "storage").mkdir()
+    (staged / "storage" / "stale.txt").write_text("stale")
+
+    staged = prepare_source(tmp_path)
+
+    assert {path.name for path in staged.iterdir()} == {"app", "requirements.txt"}
+    assert (staged / "app" / "api" / "main.py").is_file()
+    assert not (staged / "app" / ".env.production").exists()
+    assert not (staged / "app" / ".pytest_cache").exists()
+    assert not (staged / "app" / "__pycache__").exists()
+    assert not (staged / "storage").exists()
+
+
+def test_sam_template_uses_standard_python_builder():
+    template = (Path(__file__).resolve().parents[1] / "template.yaml").read_text()
+
+    assert "CodeUri: .sam-src" in template
+    assert "Runtime: python3.12" in template
+    assert "BuildMethod:" not in template
+    assert "SecretKey:" not in template
+    assert "SECRET_KEY:" not in template
+
+
+def test_lambda_runtime_dependencies_are_declared():
+    requirements = (
+        Path(__file__).resolve().parents[1] / "requirements.txt"
+    ).read_text().lower()
+
+    for package in (
+        "fastapi",
+        "sqlalchemy",
+        "pydantic",
+        "pydantic-settings",
+        "psycopg",
+        "boto3",
+        "botocore",
+        "mangum",
+    ):
+        assert any(
+            line.split("[", maxsplit=1)[0].split("=", maxsplit=1)[0] == package
+            for line in requirements.splitlines()
+        ), f"{package} is missing from requirements.txt"
+
+
+def test_sam_config_reader_returns_only_nonsecret_parameters(tmp_path):
+    config = tmp_path / "samconfig.toml"
+    config.write_text(
+        '[default.deploy.parameters]\n'
+        'parameter_overrides = "AppName=\\"NotesNest API\\" '
+        'DatabaseUrl=\\"never-return-this\\" '
+        'S3AccessKeyId=\\"also-secret\\" CorsOrigins=\\"https://example.com\\""\n'
+    )
+
+    assert read_overrides(config) == {
+        "AppName": "NotesNest API",
+        "CorsOrigins": "https://example.com",
+    }
 
 
 def test_postgres_url_normalization():

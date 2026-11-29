@@ -1,6 +1,6 @@
 import enum
 
 
-class ResourceType(str, enum.Enum):
+class ResourceType(enum.StrEnum):
     pyq = "pyq"
     note = "note"

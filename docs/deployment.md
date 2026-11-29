@@ -1,14 +1,16 @@
 # Deployment
 
-NotesNest uses Neon Postgres for the database, Vercel for the frontend and
-backend, and Backblaze B2 as the primary PDF store through its S3-compatible
-API. The application remains provider-neutral through the `S3_*` settings.
+NotesNest deploys its frontend to Cloudflare Workers and its FastAPI backend
+to AWS Lambda behind API Gateway HTTP API. Neon Postgres is the database and
+Backblaze B2 is the primary PDF store through its S3-compatible API. The
+application remains provider-neutral through the `S3_*` settings. See the
+[AWS migration guide](aws-migration.md) for backend deployment details.
 
 ## Neon Postgres
 
-Create a Neon project near the Vercel region and the students. Copy both
-connection strings. Use the pooled string for Vercel and the direct, unpooled
-string for migrations:
+Create a Neon project near the AWS region and the students. Copy both
+connection strings. Use the pooled string for the AWS backend and the direct,
+unpooled string for migrations:
 
 ```powershell
 cd backend
@@ -60,12 +62,39 @@ allowance, but monitor actual usage.
 No provider has been tested against the real service yet. The
 `check-storage` command is the verification step for the owner.
 
-## Vercel
+## Cloudflare Workers frontend
 
-Create separate projects with root directories `backend` and `frontend`.
-The backend uses the pooled Neon URL and the B2 `S3_*` variables. The frontend
-uses `NEXT_PUBLIC_API_URL` set to the backend URL. Keep `DOCKER_BUILD` unset on
-Vercel so standalone output is not enabled.
+Create a Workers Builds project for this repository. Set the root directory to
+`frontend`. The frontend uses vinext to run the Next.js App Router on Workers;
+it is not a static export, so do not configure a Pages output directory.
+
+| Setting | Value |
+| --- | --- |
+| Root directory | `frontend` |
+| Build command | `npm run build` |
+| Deploy command | `npm run deploy` |
+| Node.js version | `24.22.1` (selected by `frontend/.nvmrc`) |
+
+Set these as Workers Builds **build variables**. Both values are public and
+are embedded into the frontend at build time; they are not runtime secrets.
+
+| Variable | Value |
+| --- | --- |
+| `NEXT_PUBLIC_API_URL` | The AWS API Gateway HTTP API base URL, without an `/api/v1` suffix |
+| `NEXT_PUBLIC_SITE_URL` | The canonical production frontend origin, such as `https://notesnest.example.com` |
+
+`NEXT_PUBLIC_API_URL` is used by browser requests for API data and resource
+files. `NEXT_PUBLIC_SITE_URL` is used for canonical metadata, `robots.txt`,
+and `sitemap.xml`. Update the backend's `CORS_ORIGINS` setting to include the
+production frontend origin. The API URL must be reachable over HTTPS from
+visitors' browsers.
+
+From `frontend`, `npm run dev` continues to run the standard Next.js local
+development server. `npm run dev:vinext` runs the Cloudflare-compatible
+development server, `npm run build` builds the Worker, `npm run preview`
+previews the built Worker locally, and `npm run deploy` deploys it after
+Cloudflare CLI authentication. The build and deploy commands run from the
+Workers Builds project; no separate output-directory setting is needed.
 
 ## Adding content
 
@@ -95,11 +124,8 @@ Do not add a partial `pyproject.toml` to `backend/`. Keep Ruff configuration
 in `ruff.toml`, pytest configuration in `pytest.ini`, and runtime dependencies
 in `requirements.txt`.
 
-### Browser shows a CORS error but the API returns 200 with `X-Vercel-Cache: HIT`
+### Browser shows a CORS error but the API returns 200
 
-This can happen when the CDN cached a response without CORS headers because
-the original request had no `Origin` header or came from a disallowed origin.
-The API now always sends `Vary: Origin` under `/api/v1`, so CDN entries vary by
-origin. After changing `CORS_ORIGINS`, redeploy the backend. CORS allows only
-the exact origins listed there: use the production frontend URL, not temporary
-per-deployment URLs.
+Check that the backend's `CORS_ORIGINS` includes the exact production
+Cloudflare frontend origin, then redeploy the backend. CORS allows only the
+exact origins listed there; do not rely on temporary preview deployment URLs.

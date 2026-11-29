@@ -33,7 +33,7 @@ All content is added by the owner from their own machine using files plus `pytho
 - **Framework:** FastAPI, SQLAlchemy 2.0, Alembic, Pydantic
 - **Database:** SQLite locally, Postgres (Neon) in production
 - **PDF storage:** local `storage/` folder locally, an S3-compatible bucket (Backblaze B2) in production
-- **Hosting:** Vercel (backend project, root directory `backend`)
+- **Hosting:** AWS Lambda behind API Gateway HTTP API (target region `ap-southeast-1`)
 
 ---
 
@@ -43,6 +43,7 @@ All content is added by the owner from their own machine using files plus `pytho
 backend/
 ├─ app/
 │  ├─ main.py              FastAPI app: CORS, cache headers, mounts the API router
+│  ├─ lambda_handler.py    Mangum entrypoint for API Gateway HTTP API v2
 │  ├─ manage.py            Command line tool that loads content (sync commands, check-storage)
 │  ├─ api/
 │  │  ├─ router.py         Mounts every route file under /api/v1
@@ -66,12 +67,19 @@ backend/
 │  └─ advice/*.md          One markdown file per advice article
 ├─ storage/                PDFs: storage/<COURSE_CODE>/pyq/<file>.pdf (gitignored)
 ├─ tests/                  Automated tests (use their own fixture data, not your content)
-├─ requirements.txt        Runtime dependencies (the only dependency list Vercel reads)
+├─ requirements.txt        Runtime dependencies for the API and Lambda
+├─ requirements-local.txt  Runtime + Uvicorn/Alembic for local and container workflows
 ├─ requirements-dev.txt    Runtime + test/lint tools
 ├─ ruff.toml               Lint settings
 ├─ pytest.ini              Test settings
-├─ vercel.json             Vercel packaging (files excluded from the function bundle)
-├─ .python-version         Python version for Vercel (3.12)
+├─ template.yaml           AWS SAM function and HTTP API definition
+├─ scripts/
+│  ├─ prepare_lambda.py    Stages app/ and requirements.txt for SAM
+│  └─ deploy.ps1           Validates, builds, and deploys the Lambda
+├─ prepare_sam.py          Compatibility wrapper for the staging script
+├─ .sam-src/               Generated clean SAM source (gitignored)
+├─ vercel.json             Retained for the current Vercel deployment until cutover
+├─ .python-version         Retained for the current Vercel deployment (3.12)
 └─ .env.production         Production secrets for running sync from your machine (gitignored, never commit)
 ```
 
@@ -95,8 +103,8 @@ Response (schema shape) + Cache-Control header
 
 - **PDF View/Download:** `GET /resources/{id}/file` does not return JSON.
   - Local mode: the backend streams the file.
-  - Production: the backend answers with a **307 redirect** to a short-lived signed URL on the bucket, so the PDF never passes through the Vercel function.
-- **Caching:** successful GETs under `/api/v1` (except health and the file route) are cached by Vercel's CDN for about 5 minutes. After a `sync`, changes can take up to that long to appear.
+  - Production: the backend answers with a **307 redirect** to a short-lived signed URL on the bucket, so the PDF never passes through Lambda.
+- **Caching:** successful GETs under `/api/v1` (except health and the file route) return a `Cache-Control` policy with a five-minute shared-cache age. API Gateway HTTP API does not provide a response cache; downstream caches may honor the header.
 
 ---
 
@@ -231,12 +239,13 @@ Options:
 ---
 
 ## 8. Configuration
-Settings are read from environment variables (and a `.env` file locally). Defaults are chosen so local development needs no setup. See `app/core/config.py`.
+Settings are read from environment variables (and a `.env` file locally). Defaults are chosen so local development needs no setup. See `app/core/config.py`; the SAM parameters map to these environment variables in `template.yaml`.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `APP_ENV` | `development` | Set to `production` on Vercel (uses connection-per-request pooling for Postgres) |
+| `APP_ENV` | `development` | Set to `production` on Lambda (uses `NullPool` for PostgreSQL, creating and closing connections per request) |
 | `DATABASE_URL` | `sqlite:///./notesnest.db` | Database. Neon's `postgresql://` URL is converted to the driver form automatically. |
+| `SECRET_KEY` | `change-me` | Reserved application setting; not currently used by API routes |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated list of exact frontend origins allowed to call the API (no trailing slash) |
 | `STORAGE_BACKEND` | `local` | `local` or `s3` |
 | `STORAGE_DIR` | `./storage` | Local PDF folder |
@@ -248,7 +257,7 @@ Settings are read from environment variables (and a `.env` file locally). Defaul
 | `S3_FORCE_PATH_STYLE` | `false` | Only for providers that need path-style URLs |
 | `S3_PRESIGN_SECONDS` | `300` | How long a signed PDF link stays valid |
 
-Use `.env.example` in the repo root as the template. Real secrets live only in `backend/.env.production` (local, gitignored) and in the Vercel project's environment variables.
+Use `.env.example` in the repo root as the local template. Real secrets live only in `backend/.env.production` (local, gitignored) and in deployment secret settings. In SAM, `DatabaseUrl`, `S3AccessKeyId`, and `S3SecretAccessKey` are `NoEcho` parameters.
 
 ---
 
@@ -286,17 +295,31 @@ ruff check .
 pytest
 ```
 - Tests use an in-memory SQLite database seeded with their own fixture data, never your real `courses.json`, faculty or PDFs, so adding content does not break them.
-- Lint settings are in `ruff.toml` and test settings in `pytest.ini`. **Do not add a `pyproject.toml`** to `backend/`: Vercel treats it as a Python project and the build fails.
+- Lint settings are in `ruff.toml` and test settings in `pytest.ini`. **Do not add a `pyproject.toml`** to `backend/`: the existing Vercel build treats it as a Python project and fails.
 - GitHub Actions runs ruff and pytest on every push.
 
 ---
 
 ## 12. Deployment
-- **Vercel backend project:** root directory `backend`, Python 3.12, function region Singapore (`sin1`) to sit next to the database.
-- **Environment variables** go in the Vercel project settings: `APP_ENV`, `DATABASE_URL`, `CORS_ORIGINS`, `STORAGE_BACKEND`, `S3_*` (see the table in section 8). **Changing one needs a redeploy.**
-- **Code changes** (anything pushed to GitHub) deploy automatically. **Content changes** (`sync`) do not need a deploy.
-- Files excluded from the Vercel bundle are listed in `vercel.json` (storage, data, tests, migrations, caches).
-- More detail: `docs/deployment.md`.
+- The target backend is an AWS Lambda function exposed through an API Gateway HTTP API in `ap-southeast-1`. The template uses Python 3.12, 512 MB memory, a 20-second timeout, and the `$default` stage. No VPC is configured.
+- On Windows, set `DatabaseUrl`, `S3AccessKeyId`, and `S3SecretAccessKey` in the
+  current PowerShell process; set non-secret deployment values in the ignored
+  `samconfig.toml`. With Python 3.12, AWS SAM CLI, and Docker Desktop installed
+  and Docker running, run from `backend/`:
+  ```
+  .\scripts\deploy.ps1
+  ```
+- The script refreshes `.sam-src/`, builds with `--use-container`, checks the
+  dependency bundle, and deploys without guided prompts. Secrets are not written
+  to `samconfig.toml`. The stage contains only `app/` and `requirements.txt`;
+  content, storage, tests, migrations, local databases, caches, and `.env*`
+  files are excluded.
+- Keep `APP_ENV=production`, use Neon's pooled URL, set the exact frontend
+  origins in `CORS_ORIGINS`, and configure Backblaze B2 values for
+  `STORAGE_BACKEND=s3`.
+- `sam deploy` updates the stack; code or environment changes require a deployment. Content changes (`sync`) do not need a Lambda deployment.
+- Run Alembic migrations and content sync from your machine, not from Lambda. Keep using `--env-file .env.production` for the existing sync workflow.
+- Vercel is still the current deployment until cutover is confirmed. `vercel.json` and `.python-version` are intentionally retained; see `docs/deployment.md` for current Vercel notes and [AWS migration notes](../docs/aws-migration.md) for the target configuration.
 
 ---
 
@@ -319,9 +342,9 @@ pytest
 | Check the bucket connection | `python -m app.manage --env-file .env.production check-storage` |
 | Add an API endpoint | New file in `app/api/routes/`, response shape in `app/schemas/`, register it in `app/api/router.py`, add tests, update section 5 |
 | Add or change a table | Edit `app/models/`, generate and review a migration (section 10), run it locally and then on Neon |
-| Allow a new frontend URL | Add it to `CORS_ORIGINS` in the Vercel backend project, redeploy |
-| Change the Neon password | Reset it in Neon, update `DATABASE_URL` in Vercel and in `.env.production`, redeploy the backend |
-| Change a bucket key | Create a new application key in Backblaze, update `S3_*` in Vercel and `.env.production`, redeploy |
+| Allow a new frontend URL | Add it to `CORS_ORIGINS` in the Lambda deployment parameters and redeploy |
+| Change the Neon password | Reset it in Neon, update `DATABASE_URL` in Lambda deployment parameters and `.env.production`, redeploy |
+| Change a bucket key | Create a new application key in Backblaze, update `S3_*` in Lambda deployment parameters and `.env.production`, redeploy |
 
 ---
 
@@ -335,11 +358,14 @@ pytest
 | Sync skips a folder | Folder name is not a course code from `courses.json` | Match the code exactly, or add the subject first |
 | A paper shows under the "Other" tab | Unrecognised filename | Rename it, sync |
 | Browser shows a CORS error | Frontend URL not in `CORS_ORIGINS`, or you are on a per-deployment URL | Use the production URL, set `CORS_ORIGINS` exactly (no trailing slash), redeploy the backend |
-| Env variable change has no effect on Vercel | Variables apply only to new deployments | Redeploy |
+| Env variable change has no effect on Lambda | Environment parameters apply to deployed versions | Redeploy the SAM stack |
+| API returns 404 behind API Gateway | A non-default stage prefix or a route missing the proxy event | Use the configured `$default` stage and ensure the HTTP API event routes `/{proxy+}` |
+| Lambda import error for `psycopg` or another native dependency | Package was built on Windows or another incompatible platform | Run `sam build --use-container` to build for Linux x86_64 and Python 3.12 |
+| SAM build includes unexpected content | The clean source staging was not refreshed | Run `.\scripts\prepare_lambda.py` from `backend/`; deployment runs it automatically |
 | Vercel build fails with "uv lock ... No project table found" | A `pyproject.toml` exists in `backend/` | Delete it; keep config in `ruff.toml` and `pytest.ini` |
 | `ModuleNotFoundError` locally | Dependencies not installed in the active venv | `pip install -r requirements-dev.txt` |
 | `check-storage` fails with a region or endpoint error | Placeholder or malformed value in `.env.production` | Endpoint must start with `https://`, region must be the real region name, no quotes or angle brackets |
-| Database connection errors on the live site | Wrong or rotated `DATABASE_URL` in Vercel | Update it with the pooled string and redeploy |
+| Database connection errors on the live site | Wrong or rotated `DATABASE_URL` in the active deployment | Update it with the pooled string and redeploy |
 | Tests fail after adding content | Should not happen (tests use fixtures) | Check whether a test reads the real `data/` folder |
 
 ---
