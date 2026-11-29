@@ -1,10 +1,7 @@
 import type { MetadataRoute } from "next";
 import type { Subject } from "@/lib/types";
 import { api } from "@/lib/api";
-
-const siteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL ??
-  "https://notes-nest-frontend-nu.vercel.app";
+import { SITE_URL } from "@/lib/config";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticRoutes = [
@@ -15,7 +12,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ];
 
   const pages: MetadataRoute.Sitemap = staticRoutes.map((route) => ({
-    url: `${siteUrl}${route}`,
+    url: `${SITE_URL}${route}`,
   }));
 
   try {
@@ -25,7 +22,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
     pages.push(
       ...subjects.map((subject) => ({
-        url: `${siteUrl}/subjects/${subject.id}`,
+        url: `${SITE_URL}/subjects/${subject.id}`,
       })),
     );
   } catch {

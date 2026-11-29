@@ -10,8 +10,8 @@ the production database and PDF storage can be managed services.
 
 ```mermaid
 flowchart LR
-    browser[Browser] --> next[Next.js on Vercel]
-    next --> api[FastAPI Function on Vercel]
+    browser[Browser] --> next[Next.js via vinext on Cloudflare Workers]
+    next --> api[FastAPI on AWS Lambda and API Gateway]
     api --> sqlalchemy[SQLAlchemy]
     sqlalchemy --> db[(Neon Postgres)]
     api --> storage[Local files or Backblaze B2]
@@ -88,9 +88,10 @@ live in `frontend/src/lib`.
 
 ## Production architecture and caching
 
-The frontend and backend are separate Vercel projects. The backend uses a
-Neon Postgres connection and Backblaze B2 presigned GET URLs for private PDFs.
-The file endpoint redirects to a five-minute signed URL and marks its redirect
+The frontend runs on Cloudflare Workers through vinext, and the backend runs
+on AWS Lambda behind API Gateway HTTP API. The backend uses a Neon Postgres
+connection and Backblaze B2 presigned GET URLs for private PDFs. The file
+endpoint redirects to a five-minute signed URL and marks its redirect
 `no-store`. Other successful API GET responses, except health, use
 `s-maxage=300` and `stale-while-revalidate=600`; after publishing, content can
 take about five minutes to appear from cache.
@@ -109,4 +110,4 @@ take about five minutes to appear from cache.
 ## Planned work
 
 - Add AI features using retrieval-augmented generation over notes and PYQs.
-- Complete the first production deployment to Vercel.
+- Complete the frontend production cutover to Cloudflare Workers.
