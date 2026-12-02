@@ -74,12 +74,13 @@ def test_sam_config_reader_returns_only_nonsecret_parameters(tmp_path):
         '[default.deploy.parameters]\n'
         'parameter_overrides = "AppName=\\"NotesNest API\\" '
         'DatabaseUrl=\\"never-return-this\\" '
-        'S3AccessKeyId=\\"also-secret\\" CorsOrigins=\\"https://example.com\\""\n'
+        'S3AccessKeyId=\\"also-secret\\" '
+        'CorsOrigins=\\"https://example.com,https://preview.example.com\\""\n'
     )
 
     assert read_overrides(config) == {
         "AppName": "NotesNest API",
-        "CorsOrigins": "https://example.com",
+        "CorsOrigins": "https://example.com,https://preview.example.com",
     }
 
 

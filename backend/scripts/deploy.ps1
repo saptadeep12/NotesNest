@@ -2,6 +2,8 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 $BackendRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "parameter_overrides.ps1")
+
 $RequiredSecrets = @("DatabaseUrl", "S3AccessKeyId", "S3SecretAccessKey")
 $AllowedParameters = @(
     "AppName",
@@ -144,11 +146,11 @@ try {
 
     $parameterOverrides = @()
     foreach ($key in $configOverrides.Keys) {
-        $parameterOverrides += "ParameterKey=$key,ParameterValue=$($configOverrides[$key])"
+        $parameterOverrides += ConvertTo-SamParameterOverride -Key $key -Value $configOverrides[$key]
     }
     foreach ($name in $RequiredSecrets) {
         $value = [Environment]::GetEnvironmentVariable($name)
-        $parameterOverrides += "ParameterKey=$name,ParameterValue=$value"
+        $parameterOverrides += ConvertTo-SamParameterOverride -Key $name -Value $value
     }
 
     $deployArguments = @(
